@@ -1,6 +1,7 @@
 package com.iljas.journal.data
 
 import android.content.Context
+import com.iljas.journal.security.CryptoManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,12 +19,13 @@ import java.util.UUID
 class JournalRepository(context: Context) {
 
   private val json = Json {
-    prettyPrint = true
+    prettyPrint = false
     ignoreUnknownKeys = true
     encodeDefaults = true
   }
 
-  private val storageFile = File(context.filesDir, "journal_data.json")
+  private val encryptedFile = File(context.filesDir, "journal_data.enc")
+  private val legacyPlaintextFile = File(context.filesDir, "journal_data.json")
   private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val fileLock = Any()
 
@@ -33,14 +35,28 @@ class JournalRepository(context: Context) {
   private fun loadInitialData(): JournalData {
     val todayIso = LocalDate.now().toString()
     val loaded = synchronized(fileLock) {
-      if (storageFile.exists()) {
-        runCatching {
-          json.decodeFromString<JournalData>(storageFile.readText(Charsets.UTF_8))
-        }.getOrNull()
-      } else {
-        null
+      when {
+        encryptedFile.exists() -> {
+          runCatching {
+            val decryptedBytes = CryptoManager.decrypt(encryptedFile.readBytes())
+            json.decodeFromString<JournalData>(decryptedBytes.toString(Charsets.UTF_8))
+          }.getOrNull()
+        }
+        legacyPlaintextFile.exists() -> {
+          // One-time seamless migration from legacy plaintext to AES-256-GCM
+          val migrated = runCatching {
+            json.decodeFromString<JournalData>(legacyPlaintextFile.readText(Charsets.UTF_8))
+          }.getOrNull()
+          if (migrated != null) {
+            writeEncryptedLocked(migrated)
+            legacyPlaintextFile.delete()
+          }
+          migrated
+        }
+        else -> null
       }
     }
+
     if (loaded != null) {
       if (loaded.startDate == null) {
         val patched = loaded.copy(startDate = todayIso)
@@ -49,6 +65,7 @@ class JournalRepository(context: Context) {
       }
       return loaded
     }
+
     val fresh = JournalData(startDate = todayIso)
     persistAsync(fresh)
     return fresh
@@ -67,15 +84,20 @@ class JournalRepository(context: Context) {
   private fun persistAsync(snapshot: JournalData) {
     ioScope.launch {
       synchronized(fileLock) {
-        runCatching {
-          val encoded = json.encodeToString(snapshot)
-          val tmpFile = File(storageFile.parentFile, "${storageFile.name}.tmp")
-          tmpFile.writeText(encoded, Charsets.UTF_8)
-          if (!tmpFile.renameTo(storageFile)) {
-            storageFile.writeText(encoded, Charsets.UTF_8)
-            tmpFile.delete()
-          }
-        }
+        writeEncryptedLocked(snapshot)
+      }
+    }
+  }
+
+  private fun writeEncryptedLocked(snapshot: JournalData) {
+    runCatching {
+      val encodedBytes = json.encodeToString(snapshot).toByteArray(Charsets.UTF_8)
+      val encryptedBytes = CryptoManager.encrypt(encodedBytes)
+      val tmpFile = File(encryptedFile.parentFile, "${encryptedFile.name}.tmp")
+      tmpFile.writeBytes(encryptedBytes)
+      if (!tmpFile.renameTo(encryptedFile)) {
+        encryptedFile.writeBytes(encryptedBytes)
+        tmpFile.delete()
       }
     }
   }
@@ -86,9 +108,8 @@ class JournalRepository(context: Context) {
     mutate { current ->
       val existing = current.entries[key] ?: JournalEntry(date = key)
       val updatedEntry = existing.copy(content = content, updatedAt = now)
-      val ensuredStart = current.startDate ?: key
       current.copy(
-        startDate = ensuredStart,
+        startDate = current.startDate ?: key,
         entries = current.entries + (key to updatedEntry),
       )
     }
@@ -100,11 +121,39 @@ class JournalRepository(context: Context) {
     mutate { current ->
       val existing = current.entries[key] ?: JournalEntry(date = key)
       val updatedEntry = existing.copy(moodLevel = moodLevel, updatedAt = now)
-      val ensuredStart = current.startDate ?: key
       current.copy(
-        startDate = ensuredStart,
+        startDate = current.startDate ?: key,
         entries = current.entries + (key to updatedEntry),
       )
+    }
+  }
+
+  fun addEntryImage(date: LocalDate, imageId: String) {
+    val key = date.toString()
+    val now = System.currentTimeMillis()
+    mutate { current ->
+      val existing = current.entries[key] ?: JournalEntry(date = key)
+      val updatedEntry = existing.copy(
+        imageIds = existing.imageIds + imageId,
+        updatedAt = now,
+      )
+      current.copy(
+        startDate = current.startDate ?: key,
+        entries = current.entries + (key to updatedEntry),
+      )
+    }
+  }
+
+  fun removeEntryImage(date: LocalDate, imageId: String) {
+    val key = date.toString()
+    val now = System.currentTimeMillis()
+    mutate { current ->
+      val existing = current.entries[key] ?: return@mutate current
+      val updatedEntry = existing.copy(
+        imageIds = existing.imageIds.filterNot { it == imageId },
+        updatedAt = now,
+      )
+      current.copy(entries = current.entries + (key to updatedEntry))
     }
   }
 
@@ -119,15 +168,19 @@ class JournalRepository(context: Context) {
         existing.completedTaskIds + taskId
       }
       val updatedEntry = existing.copy(completedTaskIds = updatedIds, updatedAt = now)
-      val ensuredStart = current.startDate ?: key
       current.copy(
-        startDate = ensuredStart,
+        startDate = current.startDate ?: key,
         entries = current.entries + (key to updatedEntry),
       )
     }
   }
 
-  fun addGoal(title: String, description: String, deadline: String? = null) {
+  fun addGoal(
+    title: String,
+    description: String,
+    deadline: String? = null,
+    imageId: String? = null,
+  ) {
     val trimmedTitle = title.trim()
     if (trimmedTitle.isEmpty()) return
     val newGoal = Goal(
@@ -135,6 +188,7 @@ class JournalRepository(context: Context) {
       title = trimmedTitle,
       description = description.trim(),
       deadline = deadline?.takeIf { it.isNotBlank() },
+      imageId = imageId,
       isCompleted = false,
       createdAt = System.currentTimeMillis(),
     )
@@ -143,7 +197,13 @@ class JournalRepository(context: Context) {
     }
   }
 
-  fun updateGoal(goalId: String, title: String, description: String, deadline: String? = null) {
+  fun updateGoal(
+    goalId: String,
+    title: String,
+    description: String,
+    deadline: String? = null,
+    imageId: String? = null,
+  ) {
     val trimmedTitle = title.trim()
     if (trimmedTitle.isEmpty()) return
     mutate { current ->
@@ -154,11 +214,12 @@ class JournalRepository(context: Context) {
               title = trimmedTitle,
               description = description.trim(),
               deadline = deadline?.takeIf { it.isNotBlank() },
+              imageId = imageId,
             )
           } else {
             goal
           }
-        }
+        },
       )
     }
   }
@@ -168,7 +229,7 @@ class JournalRepository(context: Context) {
       current.copy(
         goals = current.goals.map { goal ->
           if (goal.id == goalId) goal.copy(isCompleted = !goal.isCompleted) else goal
-        }
+        },
       )
     }
   }
@@ -222,12 +283,16 @@ class JournalRepository(context: Context) {
               title = trimmedTitle,
               repeatDays = repeatDays,
               goalId = goalId,
-              specificDate = if (repeatDays.isEmpty()) (specificDate ?: task.specificDate ?: LocalDate.now().toString()) else null,
+              specificDate = if (repeatDays.isEmpty()) {
+                specificDate ?: task.specificDate ?: LocalDate.now().toString()
+              } else {
+                null
+              },
             )
           } else {
             task
           }
-        }
+        },
       )
     }
   }
@@ -235,6 +300,12 @@ class JournalRepository(context: Context) {
   fun deleteTask(taskId: String) {
     mutate { current ->
       current.copy(tasks = current.tasks.filterNot { it.id == taskId })
+    }
+  }
+
+  fun updateSettings(transform: (AppSettings) -> AppSettings) {
+    mutate { current ->
+      current.copy(settings = transform(current.settings))
     }
   }
 }

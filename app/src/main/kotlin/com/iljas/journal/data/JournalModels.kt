@@ -4,11 +4,20 @@ import kotlinx.serialization.Serializable
 import java.time.LocalDate
 
 @Serializable
+data class AppSettings(
+  val biometricLockEnabled: Boolean = false,
+  val reminderEnabled: Boolean = false,
+  val reminderHour: Int = 20,
+  val reminderMinute: Int = 0,
+)
+
+@Serializable
 data class JournalData(
   val startDate: String? = null,
   val entries: Map<String, JournalEntry> = emptyMap(),
   val goals: List<Goal> = emptyList(),
   val tasks: List<RecurringTask> = emptyList(),
+  val settings: AppSettings = AppSettings(),
 )
 
 @Serializable
@@ -17,14 +26,15 @@ data class JournalEntry(
   val content: String = "",
   val moodLevel: Int? = null,
   val completedTaskIds: Set<String> = emptySet(),
+  val imageIds: List<String> = emptyList(),
   val updatedAt: Long = 0L,
 ) {
   /**
    * Counts as a completed journal day for the streak as soon as
-   * the user writes text or rates their day (1–5).
+   * the user writes text, adds a photo, or rates their day (1–5).
    */
   val isJournalDone: Boolean
-    get() = content.isNotBlank() || moodLevel != null
+    get() = content.isNotBlank() || moodLevel != null || imageIds.isNotEmpty()
 }
 
 @Serializable
@@ -34,6 +44,7 @@ data class Goal(
   val description: String = "",
   /** Optional ISO YYYY-MM-DD deadline */
   val deadline: String? = null,
+  val imageId: String? = null,
   val isCompleted: Boolean = false,
   val createdAt: Long = 0L,
 )
@@ -67,4 +78,5 @@ data class DayOverviewItem(
   val completedTasksCount: Int,
   val totalTasksCount: Int,
   val isJournalDone: Boolean,
+  val imageCount: Int = 0,
 )

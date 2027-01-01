@@ -4,6 +4,7 @@ import com.iljas.journal.data.JournalData
 import com.iljas.journal.data.JournalEntry
 import com.iljas.journal.data.JournalLogic
 import com.iljas.journal.data.RecurringTask
+import com.iljas.journal.update.UpdateChecker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -100,5 +101,20 @@ class JournalLogicTest {
     val overdue = JournalLogic.formatGoalDeadline("2027-01-08", today, isCompleted = false)!!
     assertTrue(overdue.label.startsWith("Überfällig"))
     assertTrue(overdue.isOverdue)
+  }
+
+  @Test
+  fun updateVersionComparisonWorksCorrectly() {
+    assertTrue(UpdateChecker.isNewerVersion("v1.2.0", "1.1.0"))
+    assertTrue(UpdateChecker.isNewerVersion("v2.0.0", "1.9.9"))
+    assertTrue(UpdateChecker.isNewerVersion("1.1.1", "1.1.0"))
+    assertFalse(UpdateChecker.isNewerVersion("v1.1.0", "1.1.0"))
+    assertFalse(UpdateChecker.isNewerVersion("v1.0.9", "1.1.0"))
+  }
+
+  @Test
+  fun photoOnlyEntryCountsAsJournalDone() {
+    val entry = JournalEntry(date = "2027-01-10", content = "", imageIds = listOf("img-1"))
+    assertTrue(entry.isJournalDone)
   }
 }

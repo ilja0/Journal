@@ -228,6 +228,7 @@ object JournalLogic {
         completedTasksCount = completedCount,
         totalTasksCount = scheduledTasks.size,
         isJournalDone = entry?.isJournalDone == true,
+        imageCount = entry?.imageIds?.size ?: 0,
       )
     }
   }

@@ -1,5 +1,10 @@
 package com.iljas.journal.ui.screens
 
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -28,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -58,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +77,8 @@ import com.iljas.journal.data.Goal
 import com.iljas.journal.data.JournalLogic
 import com.iljas.journal.data.RecurringTask
 import com.iljas.journal.ui.JournalUiState
+import com.iljas.journal.ui.components.EncryptedPhotoThumbnail
+import com.iljas.journal.ui.components.FullScreenPhotoDialog
 import com.iljas.journal.ui.theme.AccentIndigo
 import com.iljas.journal.ui.theme.AccentIndigoSoft
 import com.iljas.journal.ui.theme.DangerRed
@@ -89,6 +98,7 @@ import com.iljas.journal.ui.theme.TextSecondary
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.launch
 
 @Composable
 fun GoalsAndTasksScreen(
@@ -97,16 +107,19 @@ fun GoalsAndTasksScreen(
   onAddTask: (title: String, repeatDays: Set<Int>, goalId: String?, specificDate: String?) -> Unit,
   onUpdateTask: (taskId: String, title: String, repeatDays: Set<Int>, goalId: String?, specificDate: String?) -> Unit,
   onDeleteTask: (String) -> Unit,
-  onAddGoal: (title: String, description: String, deadline: String?) -> Unit,
-  onUpdateGoal: (goalId: String, title: String, description: String, deadline: String?) -> Unit,
+  onAddGoal: (title: String, description: String, deadline: String?, imageId: String?) -> Unit,
+  onUpdateGoal: (goalId: String, title: String, description: String, deadline: String?, imageId: String?) -> Unit,
   onToggleGoalCompleted: (String) -> Unit,
   onDeleteGoal: (String) -> Unit,
+  saveEncryptedPhoto: suspend (Uri) -> String?,
+  loadBitmap: suspend (String) -> Bitmap?,
 ) {
   var selectedTab by remember { mutableIntStateOf(0) } // 0 = Aufgaben, 1 = Ziele
   var showAddTaskDialog by remember { mutableStateOf(false) }
   var editingTask by remember { mutableStateOf<RecurringTask?>(null) }
   var showGoalDialog by remember { mutableStateOf(false) }
   var editingGoal by remember { mutableStateOf<Goal?>(null) }
+  var viewingPhotoId by remember { mutableStateOf<String?>(null) }
 
   val goalsById = remember(uiState.goals) { uiState.goals.associateBy { it.id } }
 
@@ -262,6 +275,8 @@ fun GoalsAndTasksScreen(
                 goal = goal,
                 today = uiState.today,
                 linkedTasksCount = linkedCount,
+                loadBitmap = loadBitmap,
+                onPhotoClick = { viewingPhotoId = it },
                 onEdit = {
                   editingGoal = goal
                   showGoalDialog = true
@@ -303,20 +318,30 @@ fun GoalsAndTasksScreen(
     GoalEditorDialog(
       initialGoal = editingGoal,
       today = uiState.today,
+      saveEncryptedPhoto = saveEncryptedPhoto,
+      loadBitmap = loadBitmap,
       onDismiss = {
         showGoalDialog = false
         editingGoal = null
       },
-      onSave = { title, description, deadline ->
+      onSave = { title, description, deadline, imageId ->
         val existing = editingGoal
         if (existing != null) {
-          onUpdateGoal(existing.id, title, description, deadline)
+          onUpdateGoal(existing.id, title, description, deadline, imageId)
         } else {
-          onAddGoal(title, description, deadline)
+          onAddGoal(title, description, deadline, imageId)
         }
         showGoalDialog = false
         editingGoal = null
       },
+    )
+  }
+
+  viewingPhotoId?.let { id ->
+    FullScreenPhotoDialog(
+      imageId = id,
+      loadBitmap = loadBitmap,
+      onDismiss = { viewingPhotoId = null },
     )
   }
 }
@@ -448,6 +473,8 @@ private fun GoalCard(
   goal: Goal,
   today: LocalDate,
   linkedTasksCount: Int,
+  loadBitmap: suspend (String) -> Bitmap?,
+  onPhotoClick: (String) -> Unit,
   onEdit: () -> Unit,
   onToggleCompleted: () -> Unit,
   onDelete: () -> Unit,
@@ -489,6 +516,16 @@ private fun GoalCard(
             modifier = Modifier.size(16.dp),
           )
         }
+      }
+
+      if (!goal.imageId.isNullOrBlank()) {
+        EncryptedPhotoThumbnail(
+          imageId = goal.imageId,
+          loadBitmap = loadBitmap,
+          onClick = { onPhotoClick(goal.imageId) },
+          modifier = Modifier.size(50.dp),
+          cornerRadius = 11.dp,
+        )
       }
 
       Column(
@@ -816,13 +853,30 @@ private fun QuickPresetChip(
 private fun GoalEditorDialog(
   initialGoal: Goal?,
   today: LocalDate,
+  saveEncryptedPhoto: suspend (Uri) -> String?,
+  loadBitmap: suspend (String) -> Bitmap?,
   onDismiss: () -> Unit,
-  onSave: (title: String, description: String, deadline: String?) -> Unit,
+  onSave: (title: String, description: String, deadline: String?, imageId: String?) -> Unit,
 ) {
   var title by remember { mutableStateOf(initialGoal?.title.orEmpty()) }
   var description by remember { mutableStateOf(initialGoal?.description.orEmpty()) }
   var deadlineIso by remember { mutableStateOf(initialGoal?.deadline) }
+  var imageId by remember { mutableStateOf(initialGoal?.imageId) }
   var showDatePicker by remember { mutableStateOf(false) }
+  val scope = rememberCoroutineScope()
+
+  val photoPickerLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.PickVisualMedia(),
+  ) { uri ->
+    if (uri != null) {
+      scope.launch {
+        val savedId = saveEncryptedPhoto(uri)
+        if (savedId != null) {
+          imageId = savedId
+        }
+      }
+    }
+  }
 
   val parsedDeadline = remember(deadlineIso) {
     deadlineIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -934,12 +988,86 @@ private fun GoalEditorDialog(
             }
           }
         }
+
+        // Optional Goal Photo Picker
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "Bild (optional)",
+            style = MaterialTheme.typography.labelLarge,
+            color = TextPrimary,
+          )
+          Surface(
+            onClick = {
+              photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+              )
+            },
+            shape = RoundedCornerShape(14.dp),
+            color = SurfaceElevated,
+            border = BorderStroke(
+              1.dp,
+              if (imageId != null) FlameBorder else SurfaceHairline,
+            ),
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                val currentImg = imageId
+                if (currentImg != null) {
+                  EncryptedPhotoThumbnail(
+                    imageId = currentImg,
+                    loadBitmap = loadBitmap,
+                    onClick = {
+                      photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                      )
+                    },
+                    modifier = Modifier.size(36.dp),
+                    cornerRadius = 8.dp,
+                  )
+                } else {
+                  Icon(
+                    imageVector = Icons.Rounded.AddPhotoAlternate,
+                    contentDescription = null,
+                    tint = TextMuted,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+                Text(
+                  text = if (imageId != null) "Bild ändern" else "Bild auswählen...",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = if (imageId != null) TextPrimary else TextMuted,
+                )
+              }
+
+              if (imageId != null) {
+                Icon(
+                  imageVector = Icons.Rounded.Close,
+                  contentDescription = "Bild entfernen",
+                  tint = TextSecondary,
+                  modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .clickable { imageId = null },
+                )
+              }
+            }
+          }
+        }
       }
     },
     confirmButton = {
       Button(
         onClick = {
-          if (title.isNotBlank()) onSave(title, description, deadlineIso)
+          if (title.isNotBlank()) onSave(title, description, deadlineIso, imageId)
         },
         enabled = title.isNotBlank(),
         colors = ButtonDefaults.buttonColors(

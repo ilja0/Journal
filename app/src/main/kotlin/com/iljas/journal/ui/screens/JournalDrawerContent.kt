@@ -29,7 +29,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +75,7 @@ fun JournalDrawerContent(
   onSelectMood: (Int) -> Unit,
   onToggleTask: (String) -> Unit,
   onOpenGoals: () -> Unit,
+  onOpenSettings: () -> Unit,
 ) {
   ModalDrawerSheet(
     modifier = Modifier
@@ -313,6 +316,67 @@ fun JournalDrawerContent(
         }
       }
 
+      // Settings Shortcut (Biometrics, Reminder, Updates, Encryption)
+      item {
+        val hasUpdate = uiState.availableUpdate != null
+        Surface(
+          onClick = onOpenSettings,
+          shape = RoundedCornerShape(14.dp),
+          color = SurfaceCard,
+          border = BorderStroke(1.dp, if (hasUpdate) FlameBorder else SurfaceHairline),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 13.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(32.dp)
+                  .clip(RoundedCornerShape(9.dp))
+                  .background(SurfaceElevated),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Settings,
+                  contentDescription = null,
+                  tint = if (hasUpdate) FlameOrange else TextSecondary,
+                  modifier = Modifier.size(17.dp),
+                )
+              }
+              Column {
+                Text(
+                  text = "Einstellungen",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = TextPrimary,
+                )
+                Text(
+                  text = if (hasUpdate) {
+                    "Update verfügbar (${uiState.availableUpdate?.latestVersion})"
+                  } else {
+                    "Sicherheit, Erinnerung & Updates"
+                  },
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (hasUpdate) FlameGold else TextSecondary,
+                )
+              }
+            }
+            Icon(
+              imageVector = Icons.Rounded.ChevronRight,
+              contentDescription = null,
+              tint = TextMuted,
+              modifier = Modifier.size(19.dp),
+            )
+          }
+        }
+      }
+
       item {
         HorizontalDivider(color = SurfaceHairline)
       }
@@ -411,22 +475,47 @@ private fun DayOverviewRow(
           overflow = TextOverflow.Ellipsis,
         )
 
-        if (item.totalTasksCount > 0) {
+        if (item.totalTasksCount > 0 || item.imageCount > 0) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Icon(
-              imageVector = Icons.Rounded.CheckCircle,
-              contentDescription = null,
-              tint = if (item.completedTasksCount == item.totalTasksCount) SuccessGreen else TextMuted,
-              modifier = Modifier.size(12.dp),
-            )
-            Text(
-              text = "${item.completedTasksCount}/${item.totalTasksCount} Tasks",
-              style = MaterialTheme.typography.labelSmall,
-              color = if (item.completedTasksCount == item.totalTasksCount) SuccessGreen else TextMuted,
-            )
+            if (item.totalTasksCount > 0) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.CheckCircle,
+                  contentDescription = null,
+                  tint = if (item.completedTasksCount == item.totalTasksCount) SuccessGreen else TextMuted,
+                  modifier = Modifier.size(12.dp),
+                )
+                Text(
+                  text = "${item.completedTasksCount}/${item.totalTasksCount} Tasks",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (item.completedTasksCount == item.totalTasksCount) SuccessGreen else TextMuted,
+                )
+              }
+            }
+            if (item.imageCount > 0) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Image,
+                  contentDescription = null,
+                  tint = TextMuted,
+                  modifier = Modifier.size(12.dp),
+                )
+                Text(
+                  text = "${item.imageCount}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = TextMuted,
+                )
+              }
+            }
           }
         }
       }

@@ -1,5 +1,10 @@
 package com.iljas.journal.ui.screens
 
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -21,12 +26,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.AlertDialog
@@ -53,6 +61,8 @@ import androidx.compose.ui.unit.sp
 import com.iljas.journal.data.JournalLogic
 import com.iljas.journal.data.StreakInfo
 import com.iljas.journal.ui.JournalUiState
+import com.iljas.journal.ui.components.EncryptedPhotoThumbnail
+import com.iljas.journal.ui.components.FullScreenPhotoDialog
 import com.iljas.journal.ui.theme.AccentIndigo
 import com.iljas.journal.ui.theme.FlameGold
 import com.iljas.journal.ui.theme.FlameOrange
@@ -71,10 +81,22 @@ fun DailyJournalScreen(
   onOpenDrawer: () -> Unit,
   onJumpToToday: () -> Unit,
   onContentChange: (String) -> Unit,
+  onAddPhoto: (Uri) -> Unit,
+  onRemovePhoto: (String) -> Unit,
+  loadBitmap: suspend (String) -> Bitmap?,
 ) {
   var showStreakDialog by remember { mutableStateOf(false) }
+  var viewingPhotoId by remember { mutableStateOf<String?>(null) }
   val scrollState = rememberScrollState()
   val hasOpenTasks = uiState.scheduledTasks.any { it.id !in uiState.entry.completedTaskIds }
+
+  val photoPickerLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.PickVisualMedia(),
+  ) { uri ->
+    if (uri != null) {
+      onAddPhoto(uri)
+    }
+  }
 
   Column(
     modifier = Modifier
@@ -84,7 +106,7 @@ fun DailyJournalScreen(
       .navigationBarsPadding()
       .imePadding(),
   ) {
-    // Ultra-clean top bar: only menu icon on left, subtle flame on right
+    // Ultra-clean top bar: menu icon on left, subtle photo button + flame on right
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -101,7 +123,6 @@ fun DailyJournalScreen(
             modifier = Modifier.size(24.dp),
           )
         }
-        // Subtle indicator dot when there are open tasks in the menu
         if (hasOpenTasks) {
           Box(
             modifier = Modifier
@@ -116,7 +137,7 @@ fun DailyJournalScreen(
 
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         AnimatedVisibility(
           visible = !uiState.isSelectedToday,
@@ -131,6 +152,22 @@ fun DailyJournalScreen(
               .clip(RoundedCornerShape(8.dp))
               .clickable { onJumpToToday() }
               .padding(horizontal = 8.dp, vertical = 6.dp),
+          )
+        }
+
+        // Subtle icon to attach a photo to today's entry
+        IconButton(
+          onClick = {
+            photoPickerLauncher.launch(
+              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+          },
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.AddPhotoAlternate,
+            contentDescription = "Bild hinzufügen",
+            tint = TextSecondary,
+            modifier = Modifier.size(21.dp),
           )
         }
 
@@ -167,7 +204,7 @@ fun DailyJournalScreen(
       }
     }
 
-    // Minimal header + pure full-screen borderless text canvas
+    // Minimal header + optional attached photos strip + pure full-screen borderless text canvas
     Column(
       modifier = Modifier
         .fillMaxSize()
@@ -188,7 +225,25 @@ fun DailyJournalScreen(
         modifier = Modifier.padding(top = 2.dp),
       )
 
-      Spacer(modifier = Modifier.height(22.dp))
+      // Only shown when the user actually attached photos to this day
+      if (uiState.entry.imageIds.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(14.dp))
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          items(uiState.entry.imageIds, key = { it }) { imageId ->
+            EncryptedPhotoThumbnail(
+              imageId = imageId,
+              loadBitmap = loadBitmap,
+              onClick = { viewingPhotoId = imageId },
+              modifier = Modifier.size(78.dp),
+              cornerRadius = 14.dp,
+            )
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(20.dp))
 
       Box(
         modifier = Modifier
@@ -221,6 +276,15 @@ fun DailyJournalScreen(
         )
       }
     }
+  }
+
+  viewingPhotoId?.let { id ->
+    FullScreenPhotoDialog(
+      imageId = id,
+      loadBitmap = loadBitmap,
+      onDismiss = { viewingPhotoId = null },
+      onDelete = { onRemovePhoto(id) },
+    )
   }
 
   if (showStreakDialog) {
