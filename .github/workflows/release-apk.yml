@@ -2,17 +2,22 @@ name: Build & Release Android APK
 
 on:
   push:
-    tags:
-      - "v*"
+    branches:
+      - main
+      - master
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version tag (e.g. v1.1.0)"
-        required: true
-        default: "v1.1.0"
+        description: "Optional manual version tag (e.g. v1.2.0). Leave empty to auto-increment."
+        required: false
+        default: ""
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-apk
+  cancel-in-progress: false
 
 jobs:
   build-and-release:
@@ -21,6 +26,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -37,15 +44,33 @@ jobs:
       - name: Setup Gradle caching
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Resolve version info
+      - name: Resolve next version automatically
         id: version
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.version }}"
+          MANUAL_VERSION="${{ github.event.inputs.version }}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "$MANUAL_VERSION" ]; then
+            TAG="$MANUAL_VERSION"
+            case "$TAG" in
+              v*) ;;
+              *) TAG="v${TAG}" ;;
+            esac
+          else
+            git fetch --tags --force
+            LATEST_TAG=$(git tag --list 'v*.*.*' --sort=-v:refname | head -n 1)
+            if [ -z "$LATEST_TAG" ]; then
+              TAG="v1.1.0"
+            else
+              VERSION="${LATEST_TAG#v}"
+              IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+              MAJOR=${MAJOR:-1}
+              MINOR=${MINOR:-1}
+              PATCH=${PATCH:-0}
+              TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+            fi
           fi
           CLEAN_VERSION="${TAG#v}"
           VERSION_CODE=$((10 + GITHUB_RUN_NUMBER))
+          echo "Resolved release version: ${TAG} (versionCode=${VERSION_CODE})"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "name=${CLEAN_VERSION}" >> "$GITHUB_OUTPUT"
           echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
