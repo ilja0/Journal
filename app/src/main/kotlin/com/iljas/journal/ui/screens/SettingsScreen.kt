@@ -35,6 +35,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -62,8 +63,10 @@ import com.iljas.journal.BuildConfig
 import com.iljas.journal.security.BiometricHelper
 import com.iljas.journal.ui.JournalUiState
 import com.iljas.journal.ui.UpdateCheckStatus
+import com.iljas.journal.ui.UpdateInstallState
 import com.iljas.journal.ui.theme.AccentIndigo
 import com.iljas.journal.ui.theme.AccentIndigoSoft
+import com.iljas.journal.ui.theme.DangerRed
 import com.iljas.journal.ui.theme.FlameGold
 import com.iljas.journal.ui.theme.FlameOrange
 import com.iljas.journal.ui.theme.FlameSoftBg
@@ -87,7 +90,7 @@ fun SettingsScreen(
   onToggleReminder: (Boolean) -> Unit,
   onChangeReminderTime: (hour: Int, minute: Int) -> Unit,
   onCheckUpdates: () -> Unit,
-  onDownloadUpdate: (String) -> Unit,
+  onStartUpdate: () -> Unit,
 ) {
   val context = LocalContext.current
   val canUseBiometric = remember { BiometricHelper.canAuthenticate(context) }
@@ -380,20 +383,82 @@ fun SettingsScreen(
           }
 
           val update = uiState.availableUpdate
+          val installState = uiState.updateInstallState
           if (update != null) {
-            Button(
-              onClick = { onDownloadUpdate(update.downloadUrl) },
-              colors = ButtonDefaults.buttonColors(
-                containerColor = FlameOrange,
-                contentColor = ObsidianBg,
-              ),
-              shape = RoundedCornerShape(12.dp),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              Text(
-                text = "Update ${update.latestVersion} herunterladen",
-                fontWeight = FontWeight.SemiBold,
-              )
+            when (installState) {
+              is UpdateInstallState.Downloading -> {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  LinearProgressIndicator(
+                    progress = { installState.progress },
+                    color = FlameOrange,
+                    trackColor = SurfaceElevated,
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .height(6.dp)
+                      .clip(RoundedCornerShape(999.dp)),
+                  )
+                  Text(
+                    text = "Lade Update herunter... ${(installState.progress * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FlameGold,
+                  )
+                }
+              }
+
+              is UpdateInstallState.NeedsInstallPermission -> {
+                Text(
+                  text = "Bitte erlaube „Aus dieser Quelle installieren“ und tippe danach auf Installieren.",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = FlameGold,
+                )
+                Button(
+                  onClick = onStartUpdate,
+                  colors = ButtonDefaults.buttonColors(
+                    containerColor = FlameOrange,
+                    contentColor = ObsidianBg,
+                  ),
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Text("Installation jetzt starten", fontWeight = FontWeight.SemiBold)
+                }
+              }
+
+              is UpdateInstallState.Error -> {
+                Text(
+                  text = installState.message,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = DangerRed,
+                )
+                Button(
+                  onClick = onStartUpdate,
+                  colors = ButtonDefaults.buttonColors(
+                    containerColor = FlameOrange,
+                    contentColor = ObsidianBg,
+                  ),
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Text("Erneut versuchen", fontWeight = FontWeight.SemiBold)
+                }
+              }
+
+              UpdateInstallState.Idle -> {
+                Button(
+                  onClick = onStartUpdate,
+                  colors = ButtonDefaults.buttonColors(
+                    containerColor = FlameOrange,
+                    contentColor = ObsidianBg,
+                  ),
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Text(
+                    text = "Jetzt auf ${update.latestVersion} updaten",
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                }
+              }
             }
           } else {
             Surface(

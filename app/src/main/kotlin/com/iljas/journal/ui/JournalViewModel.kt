@@ -16,8 +16,11 @@ import com.iljas.journal.data.JournalRepository
 import com.iljas.journal.data.RecurringTask
 import com.iljas.journal.data.StreakInfo
 import com.iljas.journal.reminder.ReminderScheduler
+import com.iljas.journal.update.ApkInstallOutcome
+import com.iljas.journal.update.ApkSelfUpdater
 import com.iljas.journal.update.AppUpdateInfo
 import com.iljas.journal.update.UpdateChecker
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +40,13 @@ sealed interface UpdateCheckStatus {
   data object Checking : UpdateCheckStatus
   data class Available(val info: AppUpdateInfo) : UpdateCheckStatus
   data object UpToDate : UpdateCheckStatus
+}
+
+sealed interface UpdateInstallState {
+  data object Idle : UpdateInstallState
+  data class Downloading(val progress: Float) : UpdateInstallState
+  data class NeedsInstallPermission(val apkFile: File) : UpdateInstallState
+  data class Error(val message: String) : UpdateInstallState
 }
 
 data class JournalUiState(
@@ -61,6 +71,7 @@ data class JournalUiState(
   val availableUpdate: AppUpdateInfo? = null,
   val updateDismissed: Boolean = false,
   val updateCheckStatus: UpdateCheckStatus = UpdateCheckStatus.Idle,
+  val updateInstallState: UpdateInstallState = UpdateInstallState.Idle,
 )
 
 class JournalViewModel(application: Application) : AndroidViewModel(application) {
@@ -75,16 +86,24 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
   private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
   private val _updateDismissed = MutableStateFlow(false)
   private val _updateCheckStatus = MutableStateFlow<UpdateCheckStatus>(UpdateCheckStatus.Idle)
+  private val _updateInstallState = MutableStateFlow<UpdateInstallState>(UpdateInstallState.Idle)
+
+  private data class UpdateBundle(
+    val available: AppUpdateInfo?,
+    val dismissed: Boolean,
+    val checkStatus: UpdateCheckStatus,
+    val installState: UpdateInstallState,
+  )
 
   val uiState: StateFlow<JournalUiState> = combine(
     repository.data,
     _today,
     _selectedDate,
     _activeScreen,
-    combine(_availableUpdate, _updateDismissed, _updateCheckStatus) { upd, dismissed, status ->
-      Triple(upd, dismissed, status)
+    combine(_availableUpdate, _updateDismissed, _updateCheckStatus, _updateInstallState) { upd, dismissed, status, install ->
+      UpdateBundle(upd, dismissed, status, install)
     },
-  ) { data, today, selectedDate, activeScreen, updateTriple ->
+  ) { data, today, selectedDate, activeScreen, updateBundle ->
     val startDate = JournalLogic.resolveStartDate(data, today)
     val dayNumber = JournalLogic.dayNumberFor(selectedDate, startDate)
     val entry = data.entries[selectedDate.toString()] ?: JournalEntry(date = selectedDate.toString())
@@ -105,9 +124,10 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
       overviewDays = overviewDays,
       streak = streak,
       settings = data.settings,
-      availableUpdate = updateTriple.first,
-      updateDismissed = updateTriple.second,
-      updateCheckStatus = updateTriple.third,
+      availableUpdate = updateBundle.available,
+      updateDismissed = updateBundle.dismissed,
+      updateCheckStatus = updateBundle.checkStatus,
+      updateInstallState = updateBundle.installState,
     )
   }.stateIn(
     scope = viewModelScope,
@@ -144,7 +164,52 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun dismissUpdateDialog() {
-    _updateDismissed.value = true
+    if (_updateInstallState.value !is UpdateInstallState.Downloading) {
+      _updateDismissed.value = true
+    }
+  }
+
+  fun startSelfUpdate() {
+    val update = _availableUpdate.value ?: return
+    if (_updateInstallState.value is UpdateInstallState.Downloading) return
+
+    // If we already downloaded the APK and were just waiting for install permission, launch right away
+    val currentState = _updateInstallState.value
+    if (currentState is UpdateInstallState.NeedsInstallPermission && currentState.apkFile.exists()) {
+      triggerApkInstall(currentState.apkFile)
+      return
+    }
+
+    viewModelScope.launch {
+      _updateInstallState.value = UpdateInstallState.Downloading(0f)
+      val result = ApkSelfUpdater.downloadApk(
+        context = appContext,
+        downloadUrl = update.downloadUrl,
+        onProgress = { progress ->
+          _updateInstallState.value = UpdateInstallState.Downloading(progress)
+        },
+      )
+      result.fold(
+        onSuccess = { apkFile -> triggerApkInstall(apkFile) },
+        onFailure = { error ->
+          _updateInstallState.value = UpdateInstallState.Error(
+            error.message ?: "Download fehlgeschlagen",
+          )
+        },
+      )
+    }
+  }
+
+  private fun triggerApkInstall(apkFile: File) {
+    when (ApkSelfUpdater.launchInstaller(appContext, apkFile)) {
+      ApkInstallOutcome.INSTALLER_LAUNCHED -> {
+        _updateInstallState.value = UpdateInstallState.Idle
+        _updateDismissed.value = true
+      }
+      ApkInstallOutcome.PERMISSION_SETTINGS_OPENED -> {
+        _updateInstallState.value = UpdateInstallState.NeedsInstallPermission(apkFile)
+      }
+    }
   }
 
   fun refreshTodayIfNeeded() {

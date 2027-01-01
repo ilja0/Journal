@@ -7,18 +7,38 @@ plugins {
 android {
   namespace = "com.iljas.journal"
   compileSdk = 36
+
+  val envVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
+  val envVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull()
+
   defaultConfig {
     applicationId = "com.iljas.journal"
     minSdk = 26
     targetSdk = 36
-    versionCode = 2
-    versionName = "1.1.0"
+    versionCode = envVersionCode ?: 2
+    versionName = envVersionName ?: "1.1.0"
+  }
+
+  signingConfigs {
+    create("release") {
+      val ksPath = System.getenv("KEYSTORE_FILE")
+      if (!ksPath.isNullOrBlank()) {
+        storeFile = file(ksPath)
+        storePassword = System.getenv("KEYSTORE_PASSWORD")
+        keyAlias = System.getenv("KEY_ALIAS")
+        keyPassword = System.getenv("KEY_PASSWORD")
+      }
+    }
   }
 
   buildTypes {
     release {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      val ksPath = System.getenv("KEYSTORE_FILE")
+      if (!ksPath.isNullOrBlank()) {
+        signingConfig = signingConfigs.getByName("release")
+      }
     }
   }
   compileOptions {

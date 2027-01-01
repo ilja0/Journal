@@ -1,7 +1,5 @@
 package com.iljas.journal.ui
 
-import android.content.Intent
-import android.net.Uri
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -10,14 +8,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,9 +49,12 @@ import com.iljas.journal.ui.screens.DailyJournalScreen
 import com.iljas.journal.ui.screens.GoalsAndTasksScreen
 import com.iljas.journal.ui.screens.JournalDrawerContent
 import com.iljas.journal.ui.screens.SettingsScreen
+import com.iljas.journal.ui.theme.DangerRed
+import com.iljas.journal.ui.theme.FlameGold
 import com.iljas.journal.ui.theme.FlameOrange
 import com.iljas.journal.ui.theme.ObsidianBg
 import com.iljas.journal.ui.theme.SurfaceCard
+import com.iljas.journal.ui.theme.SurfaceElevated
 import com.iljas.journal.ui.theme.TextPrimary
 import com.iljas.journal.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
@@ -113,13 +118,6 @@ fun JournalApp(
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose {
       lifecycleOwner.lifecycle.removeObserver(observer)
-    }
-  }
-
-  fun openDownloadUrl(url: String) {
-    runCatching {
-      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-      context.startActivity(intent)
     }
   }
 
@@ -232,18 +230,20 @@ fun JournalApp(
             onToggleReminder = { viewModel.setReminderEnabled(it) },
             onChangeReminderTime = { h, m -> viewModel.setReminderTime(h, m) },
             onCheckUpdates = { viewModel.checkForUpdatesManually() },
-            onDownloadUpdate = { url -> openDownloadUrl(url) },
+            onStartUpdate = { viewModel.startSelfUpdate() },
           )
         }
       }
     }
   }
 
-  // Non-intrusive In-App Update Notification Dialog when a newer GitHub Release exists
+  // In-App Self-Update Dialog when a newer GitHub Release exists
   val update = uiState.availableUpdate
+  val installState = uiState.updateInstallState
   if (update != null && !uiState.updateDismissed) {
+    val isDownloading = installState is UpdateInstallState.Downloading
     AlertDialog(
-      onDismissRequest = { viewModel.dismissUpdateDialog() },
+      onDismissRequest = { if (!isDownloading) viewModel.dismissUpdateDialog() },
       containerColor = SurfaceCard,
       shape = RoundedCornerShape(24.dp),
       title = {
@@ -254,40 +254,78 @@ fun JournalApp(
         )
       },
       text = {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text(
-            text = "Es gibt eine neue Version von Journal auf GitHub.",
+            text = "Eine neue Version von Journal kann direkt installiert werden.",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
           )
-          if (update.releaseNotes.isNotBlank()) {
-            Spacer(modifier = Modifier.height(10.dp))
+          if (update.releaseNotes.isNotBlank() && !isDownloading) {
             Text(
-              text = update.releaseNotes.take(280),
+              text = update.releaseNotes.take(240),
               style = MaterialTheme.typography.bodyMedium,
               color = TextPrimary,
             )
+          }
+          when (installState) {
+            is UpdateInstallState.Downloading -> {
+              LinearProgressIndicator(
+                progress = { installState.progress },
+                color = FlameOrange,
+                trackColor = SurfaceElevated,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(6.dp)
+                  .clip(RoundedCornerShape(999.dp)),
+              )
+              Text(
+                text = "Lade Update herunter... ${(installState.progress * 100).toInt()}%",
+                style = MaterialTheme.typography.labelSmall,
+                color = FlameGold,
+              )
+            }
+            is UpdateInstallState.NeedsInstallPermission -> {
+              Text(
+                text = "Erlaube in den Android-Einstellungen einmalig „Aus dieser Quelle installieren“ und tippe dann auf Installieren.",
+                style = MaterialTheme.typography.labelSmall,
+                color = FlameGold,
+              )
+            }
+            is UpdateInstallState.Error -> {
+              Text(
+                text = installState.message,
+                style = MaterialTheme.typography.labelSmall,
+                color = DangerRed,
+              )
+            }
+            UpdateInstallState.Idle -> Unit
           }
         }
       },
       confirmButton = {
         Button(
-          onClick = {
-            viewModel.dismissUpdateDialog()
-            openDownloadUrl(update.downloadUrl)
-          },
+          onClick = { viewModel.startSelfUpdate() },
+          enabled = !isDownloading,
           colors = ButtonDefaults.buttonColors(
             containerColor = FlameOrange,
             contentColor = ObsidianBg,
           ),
           shape = RoundedCornerShape(12.dp),
         ) {
-          Text("Herunterladen", fontWeight = FontWeight.SemiBold)
+          val label = when (installState) {
+            is UpdateInstallState.Downloading -> "Lädt..."
+            is UpdateInstallState.NeedsInstallPermission -> "Installieren"
+            is UpdateInstallState.Error -> "Erneut versuchen"
+            UpdateInstallState.Idle -> "Jetzt updaten"
+          }
+          Text(label, fontWeight = FontWeight.SemiBold)
         }
       },
       dismissButton = {
-        TextButton(onClick = { viewModel.dismissUpdateDialog() }) {
-          Text("Später", color = TextSecondary)
+        if (!isDownloading) {
+          TextButton(onClick = { viewModel.dismissUpdateDialog() }) {
+            Text("Später", color = TextSecondary)
+          }
         }
       },
     )
