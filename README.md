@@ -19,7 +19,7 @@ Get the latest APK from the **[Releases](../../releases/latest)** page (Android 
 - **Streak tracking** — Counts consecutive days with a journal entry, photo, or rating, including current streak, longest streak, total days logged, and average mood.
 - **Daily mood level (1–5)** — Rate each day from `1` to `5` with color-coded badges shown across your day overview.
 - **Goals & recurring tasks** — Create and edit goals with optional calendar deadlines, live countdowns, and photos, plus weekday-scheduled tasks (e.g. every Tuesday & Thursday) that appear automatically on matching days.
-- **Security & privacy** — All journal data and photos are encrypted on-device with **AES-256-GCM** via the Android Keystore (`allowBackup="false"`), with optional **Biometric / PIN app lock** and screenshot protection (`FLAG_SECURE`).
+- **Security & privacy** — All journal data and photos are encrypted on-device with **AES-256-GCM** via the Android Keystore (`allowBackup="false"`), with optional **Biometric / PIN app lock**.
 - **Daily reminders** — Optional daily notification at any custom time you choose, automatically rescheduled after device reboots.
 - **In-app update checker** — Checks GitHub Releases for newer versions and lets you download updates directly from inside the app.
 

@@ -1,6 +1,5 @@
 package com.iljas.journal.ui
 
-import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -73,16 +72,8 @@ fun JournalApp(
   var isLocked by remember { mutableStateOf(viewModel.isBiometricLockEnabledInitially) }
   var suppressNextAutoLock by remember { mutableStateOf(false) }
 
-  // Apply FLAG_SECURE when biometric lock is enabled (hides app switcher previews & screenshots)
   LaunchedEffect(uiState.settings.biometricLockEnabled) {
-    val window = activity?.window
-    if (uiState.settings.biometricLockEnabled) {
-      window?.setFlags(
-        WindowManager.LayoutParams.FLAG_SECURE,
-        WindowManager.LayoutParams.FLAG_SECURE,
-      )
-    } else {
-      window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    if (!uiState.settings.biometricLockEnabled) {
       isLocked = false
     }
   }
