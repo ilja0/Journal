@@ -83,4 +83,22 @@ class JournalLogicTest {
     assertEquals(1, overview[1].dayNumber)
     assertEquals(5, overview[1].moodLevel)
   }
+
+  @Test
+  fun goalDeadlineFormatsFutureTodayAndOverdueCorrectly() {
+    val today = LocalDate.of(2027, 1, 10)
+
+    val future = JournalLogic.formatGoalDeadline("2027-01-15", today, isCompleted = false)!!
+    assertTrue(future.label.startsWith("Noch 5 Tage"))
+    assertFalse(future.isOverdue)
+    assertFalse(future.isDueToday)
+
+    val dueToday = JournalLogic.formatGoalDeadline("2027-01-10", today, isCompleted = false)!!
+    assertTrue(dueToday.label.startsWith("Heute fällig"))
+    assertTrue(dueToday.isDueToday)
+
+    val overdue = JournalLogic.formatGoalDeadline("2027-01-08", today, isCompleted = false)!!
+    assertTrue(overdue.label.startsWith("Überfällig"))
+    assertTrue(overdue.isOverdue)
+  }
 }

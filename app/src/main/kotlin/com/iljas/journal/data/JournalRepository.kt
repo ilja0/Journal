@@ -127,18 +127,39 @@ class JournalRepository(context: Context) {
     }
   }
 
-  fun addGoal(title: String, description: String) {
+  fun addGoal(title: String, description: String, deadline: String? = null) {
     val trimmedTitle = title.trim()
     if (trimmedTitle.isEmpty()) return
     val newGoal = Goal(
       id = UUID.randomUUID().toString(),
       title = trimmedTitle,
       description = description.trim(),
+      deadline = deadline?.takeIf { it.isNotBlank() },
       isCompleted = false,
       createdAt = System.currentTimeMillis(),
     )
     mutate { current ->
       current.copy(goals = listOf(newGoal) + current.goals)
+    }
+  }
+
+  fun updateGoal(goalId: String, title: String, description: String, deadline: String? = null) {
+    val trimmedTitle = title.trim()
+    if (trimmedTitle.isEmpty()) return
+    mutate { current ->
+      current.copy(
+        goals = current.goals.map { goal ->
+          if (goal.id == goalId) {
+            goal.copy(
+              title = trimmedTitle,
+              description = description.trim(),
+              deadline = deadline?.takeIf { it.isNotBlank() },
+            )
+          } else {
+            goal
+          }
+        }
+      )
     }
   }
 

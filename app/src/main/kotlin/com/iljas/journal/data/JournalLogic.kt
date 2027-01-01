@@ -14,6 +14,9 @@ object JournalLogic {
   private val shortGermanDateFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("d. MMM", Locale.GERMAN)
 
+  private val mediumGermanDateFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("d. MMM yyyy", Locale.GERMAN)
+
   private val shortWeekdayFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("EEE", Locale.GERMAN)
 
@@ -32,6 +35,55 @@ object JournalLogic {
 
   fun formatShortGermanDate(date: LocalDate): String =
     date.format(shortGermanDateFormatter)
+
+  fun formatMediumGermanDate(date: LocalDate): String =
+    date.format(mediumGermanDateFormatter)
+
+  data class DeadlineDisplay(
+    val label: String,
+    val isOverdue: Boolean,
+    val isDueToday: Boolean,
+  )
+
+  fun formatGoalDeadline(
+    deadlineIso: String?,
+    today: LocalDate,
+    isCompleted: Boolean,
+  ): DeadlineDisplay? {
+    if (deadlineIso.isNullOrBlank()) return null
+    val deadlineDate = runCatching { LocalDate.parse(deadlineIso) }.getOrNull() ?: return null
+    val dateText = formatMediumGermanDate(deadlineDate)
+    if (isCompleted) {
+      return DeadlineDisplay(
+        label = "Bis $dateText",
+        isOverdue = false,
+        isDueToday = false,
+      )
+    }
+    val daysLeft = ChronoUnit.DAYS.between(today, deadlineDate)
+    return when {
+      daysLeft < 0 -> DeadlineDisplay(
+        label = "Überfällig · $dateText",
+        isOverdue = true,
+        isDueToday = false,
+      )
+      daysLeft == 0L -> DeadlineDisplay(
+        label = "Heute fällig · $dateText",
+        isOverdue = false,
+        isDueToday = true,
+      )
+      daysLeft == 1L -> DeadlineDisplay(
+        label = "Morgen · $dateText",
+        isOverdue = false,
+        isDueToday = false,
+      )
+      else -> DeadlineDisplay(
+        label = "Noch $daysLeft Tage · $dateText",
+        isOverdue = false,
+        isDueToday = false,
+      )
+    }
+  }
 
   fun formatShortWeekday(date: LocalDate): String =
     date.format(shortWeekdayFormatter).replace(".", "")

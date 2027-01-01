@@ -28,13 +28,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +52,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,6 +86,9 @@ import com.iljas.journal.ui.theme.SurfaceHairline
 import com.iljas.journal.ui.theme.TextMuted
 import com.iljas.journal.ui.theme.TextPrimary
 import com.iljas.journal.ui.theme.TextSecondary
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 @Composable
 fun GoalsAndTasksScreen(
@@ -86,14 +97,16 @@ fun GoalsAndTasksScreen(
   onAddTask: (title: String, repeatDays: Set<Int>, goalId: String?, specificDate: String?) -> Unit,
   onUpdateTask: (taskId: String, title: String, repeatDays: Set<Int>, goalId: String?, specificDate: String?) -> Unit,
   onDeleteTask: (String) -> Unit,
-  onAddGoal: (title: String, description: String) -> Unit,
+  onAddGoal: (title: String, description: String, deadline: String?) -> Unit,
+  onUpdateGoal: (goalId: String, title: String, description: String, deadline: String?) -> Unit,
   onToggleGoalCompleted: (String) -> Unit,
   onDeleteGoal: (String) -> Unit,
 ) {
   var selectedTab by remember { mutableIntStateOf(0) } // 0 = Aufgaben, 1 = Ziele
   var showAddTaskDialog by remember { mutableStateOf(false) }
   var editingTask by remember { mutableStateOf<RecurringTask?>(null) }
-  var showAddGoalDialog by remember { mutableStateOf(false) }
+  var showGoalDialog by remember { mutableStateOf(false) }
+  var editingGoal by remember { mutableStateOf<Goal?>(null) }
 
   val goalsById = remember(uiState.goals) { uiState.goals.associateBy { it.id } }
 
@@ -106,7 +119,8 @@ fun GoalsAndTasksScreen(
             editingTask = null
             showAddTaskDialog = true
           } else {
-            showAddGoalDialog = true
+            editingGoal = null
+            showGoalDialog = true
           }
         },
         containerColor = FlameOrange,
@@ -232,7 +246,10 @@ fun GoalsAndTasksScreen(
             title = "Noch keine Ziele",
             subtitle = "Setze dir persönliche Ziele (z. B. „Fitter werden“ oder „Mehr lesen“) und verknüpfe sie mit deinen wöchentlichen Aufgaben.",
             actionLabel = "Erstes Ziel anlegen",
-            onAction = { showAddGoalDialog = true },
+            onAction = {
+              editingGoal = null
+              showGoalDialog = true
+            },
           )
         } else {
           LazyColumn(
@@ -243,7 +260,12 @@ fun GoalsAndTasksScreen(
               val linkedCount = uiState.allTasks.count { it.goalId == goal.id }
               GoalCard(
                 goal = goal,
+                today = uiState.today,
                 linkedTasksCount = linkedCount,
+                onEdit = {
+                  editingGoal = goal
+                  showGoalDialog = true
+                },
                 onToggleCompleted = { onToggleGoalCompleted(goal.id) },
                 onDelete = { onDeleteGoal(goal.id) },
               )
@@ -277,12 +299,23 @@ fun GoalsAndTasksScreen(
     )
   }
 
-  if (showAddGoalDialog) {
-    AddGoalDialog(
-      onDismiss = { showAddGoalDialog = false },
-      onSave = { title, description ->
-        onAddGoal(title, description)
-        showAddGoalDialog = false
+  if (showGoalDialog) {
+    GoalEditorDialog(
+      initialGoal = editingGoal,
+      today = uiState.today,
+      onDismiss = {
+        showGoalDialog = false
+        editingGoal = null
+      },
+      onSave = { title, description, deadline ->
+        val existing = editingGoal
+        if (existing != null) {
+          onUpdateGoal(existing.id, title, description, deadline)
+        } else {
+          onAddGoal(title, description, deadline)
+        }
+        showGoalDialog = false
+        editingGoal = null
       },
     )
   }
@@ -413,11 +446,18 @@ private fun TaskConfigCard(
 @Composable
 private fun GoalCard(
   goal: Goal,
+  today: LocalDate,
   linkedTasksCount: Int,
+  onEdit: () -> Unit,
   onToggleCompleted: () -> Unit,
   onDelete: () -> Unit,
 ) {
+  val deadlineDisplay = remember(goal.deadline, today, goal.isCompleted) {
+    JournalLogic.formatGoalDeadline(goal.deadline, today, goal.isCompleted)
+  }
+
   Surface(
+    onClick = onEdit,
     shape = RoundedCornerShape(18.dp),
     color = SurfaceCard,
     border = BorderStroke(
@@ -453,7 +493,7 @@ private fun GoalCard(
 
       Column(
         modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         Text(
           text = goal.title,
@@ -468,6 +508,34 @@ private fun GoalCard(
             color = TextSecondary,
           )
         }
+
+        if (deadlineDisplay != null) {
+          val badgeColor = when {
+            goal.isCompleted -> TextMuted
+            deadlineDisplay.isOverdue -> DangerRed
+            deadlineDisplay.isDueToday -> FlameGold
+            else -> FlameOrange
+          }
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(top = 2.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.CalendarToday,
+              contentDescription = null,
+              tint = badgeColor,
+              modifier = Modifier.size(13.dp),
+            )
+            Text(
+              text = deadlineDisplay.label,
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = badgeColor,
+            )
+          }
+        }
+
         if (linkedTasksCount > 0) {
           Text(
             text = "$linkedTasksCount verknüpfte ${if (linkedTasksCount == 1) "Aufgabe" else "Aufgaben"}",
@@ -475,6 +543,15 @@ private fun GoalCard(
             color = AccentIndigo,
           )
         }
+      }
+
+      IconButton(onClick = onEdit) {
+        Icon(
+          imageVector = Icons.Rounded.Edit,
+          contentDescription = "Ziel bearbeiten",
+          tint = TextSecondary,
+          modifier = Modifier.size(19.dp),
+        )
       }
 
       IconButton(onClick = onDelete) {
@@ -734,13 +811,22 @@ private fun QuickPresetChip(
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddGoalDialog(
+private fun GoalEditorDialog(
+  initialGoal: Goal?,
+  today: LocalDate,
   onDismiss: () -> Unit,
-  onSave: (title: String, description: String) -> Unit,
+  onSave: (title: String, description: String, deadline: String?) -> Unit,
 ) {
-  var title by remember { mutableStateOf("") }
-  var description by remember { mutableStateOf("") }
+  var title by remember { mutableStateOf(initialGoal?.title.orEmpty()) }
+  var description by remember { mutableStateOf(initialGoal?.description.orEmpty()) }
+  var deadlineIso by remember { mutableStateOf(initialGoal?.deadline) }
+  var showDatePicker by remember { mutableStateOf(false) }
+
+  val parsedDeadline = remember(deadlineIso) {
+    deadlineIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+  }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -748,7 +834,7 @@ private fun AddGoalDialog(
     shape = RoundedCornerShape(24.dp),
     title = {
       Text(
-        text = "Neues Ziel",
+        text = if (initialGoal == null) "Neues Ziel" else "Ziel bearbeiten",
         style = MaterialTheme.typography.titleLarge,
         color = TextPrimary,
       )
@@ -791,12 +877,69 @@ private fun AddGoalDialog(
           shape = RoundedCornerShape(14.dp),
           modifier = Modifier.fillMaxWidth(),
         )
+
+        // Deadline picker row
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "Deadline (optional)",
+            style = MaterialTheme.typography.labelLarge,
+            color = TextPrimary,
+          )
+          Surface(
+            onClick = { showDatePicker = true },
+            shape = RoundedCornerShape(14.dp),
+            color = SurfaceElevated,
+            border = BorderStroke(
+              1.dp,
+              if (parsedDeadline != null) FlameBorder else SurfaceHairline,
+            ),
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.CalendarToday,
+                  contentDescription = null,
+                  tint = if (parsedDeadline != null) FlameOrange else TextMuted,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = parsedDeadline?.let {
+                    "Bis ${JournalLogic.formatMediumGermanDate(it)}"
+                  } ?: "Datum auswählen...",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = if (parsedDeadline != null) TextPrimary else TextMuted,
+                )
+              }
+
+              if (parsedDeadline != null) {
+                Icon(
+                  imageVector = Icons.Rounded.Close,
+                  contentDescription = "Deadline entfernen",
+                  tint = TextSecondary,
+                  modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .clickable { deadlineIso = null },
+                )
+              }
+            }
+          }
+        }
       }
     },
     confirmButton = {
       Button(
         onClick = {
-          if (title.isNotBlank()) onSave(title, description)
+          if (title.isNotBlank()) onSave(title, description, deadlineIso)
         },
         enabled = title.isNotBlank(),
         colors = ButtonDefaults.buttonColors(
@@ -814,4 +957,58 @@ private fun AddGoalDialog(
       }
     },
   )
+
+  if (showDatePicker) {
+    val initialMillis = remember(parsedDeadline, today) {
+      (parsedDeadline ?: today.plusDays(7))
+        .atStartOfDay(ZoneOffset.UTC)
+        .toInstant()
+        .toEpochMilli()
+    }
+    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+
+    DatePickerDialog(
+      onDismissRequest = { showDatePicker = false },
+      colors = DatePickerDefaults.colors(containerColor = SurfaceCard),
+      confirmButton = {
+        TextButton(
+          onClick = {
+            datePickerState.selectedDateMillis?.let { millis ->
+              val picked = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+              deadlineIso = picked.toString()
+            }
+            showDatePicker = false
+          },
+        ) {
+          Text("Übernehmen", color = FlameGold, fontWeight = FontWeight.SemiBold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showDatePicker = false }) {
+          Text("Abbrechen", color = TextSecondary)
+        }
+      },
+    ) {
+      DatePicker(
+        state = datePickerState,
+        colors = DatePickerDefaults.colors(
+          containerColor = SurfaceCard,
+          titleContentColor = TextPrimary,
+          headlineContentColor = TextPrimary,
+          weekdayContentColor = TextSecondary,
+          subheadContentColor = TextSecondary,
+          navigationContentColor = TextPrimary,
+          yearContentColor = TextPrimary,
+          currentYearContentColor = FlameOrange,
+          selectedYearContentColor = ObsidianBg,
+          selectedYearContainerColor = FlameOrange,
+          dayContentColor = TextPrimary,
+          selectedDayContentColor = ObsidianBg,
+          selectedDayContainerColor = FlameOrange,
+          todayContentColor = FlameGold,
+          todayDateBorderColor = FlameOrange,
+        ),
+      )
+    }
+  }
 }

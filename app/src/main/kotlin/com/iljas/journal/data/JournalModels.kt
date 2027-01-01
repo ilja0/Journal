@@ -32,6 +32,8 @@ data class Goal(
   val id: String,
   val title: String,
   val description: String = "",
+  /** Optional ISO YYYY-MM-DD deadline */
+  val deadline: String? = null,
   val isCompleted: Boolean = false,
   val createdAt: Long = 0L,
 )

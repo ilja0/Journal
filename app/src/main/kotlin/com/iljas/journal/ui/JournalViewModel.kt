@@ -127,8 +127,12 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     repository.toggleTaskCompleted(_selectedDate.value, taskId)
   }
 
-  fun addGoal(title: String, description: String) {
-    repository.addGoal(title, description)
+  fun addGoal(title: String, description: String, deadline: String? = null) {
+    repository.addGoal(title, description, deadline)
+  }
+
+  fun updateGoal(goalId: String, title: String, description: String, deadline: String? = null) {
+    repository.updateGoal(goalId, title, description, deadline)
   }
 
   fun toggleGoalCompleted(goalId: String) {

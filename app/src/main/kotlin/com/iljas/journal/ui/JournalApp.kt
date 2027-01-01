@@ -99,7 +99,12 @@ fun JournalApp(
               viewModel.updateTask(id, title, days, goalId, specificDate)
             },
             onDeleteTask = { viewModel.deleteTask(it) },
-            onAddGoal = { title, description -> viewModel.addGoal(title, description) },
+            onAddGoal = { title, description, deadline ->
+              viewModel.addGoal(title, description, deadline)
+            },
+            onUpdateGoal = { id, title, description, deadline ->
+              viewModel.updateGoal(id, title, description, deadline)
+            },
             onToggleGoalCompleted = { viewModel.toggleGoalCompleted(it) },
             onDeleteGoal = { viewModel.deleteGoal(it) },
           )
