@@ -1,8 +1,11 @@
 package com.iljas.journal.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -91,16 +94,21 @@ fun SettingsScreen(
   onChangeReminderTime: (hour: Int, minute: Int) -> Unit,
   onCheckUpdates: () -> Unit,
   onStartUpdate: () -> Unit,
+  onExternalPickerLaunching: () -> Unit,
 ) {
   val context = LocalContext.current
   val canUseBiometric = remember { BiometricHelper.canAuthenticate(context) }
   var showTimePicker by remember { mutableStateOf(false) }
+  var notificationDeniedHint by remember { mutableStateOf(false) }
 
   val notificationPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestPermission(),
   ) { granted ->
     if (granted) {
+      notificationDeniedHint = false
       onToggleReminder(true)
+    } else {
+      notificationDeniedHint = true
     }
   }
 
@@ -277,8 +285,10 @@ fun SettingsScreen(
                     Manifest.permission.POST_NOTIFICATIONS,
                   ) != PackageManager.PERMISSION_GRANTED
                 ) {
+                  onExternalPickerLaunching()
                   notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } else {
+                  notificationDeniedHint = false
                   onToggleReminder(true)
                 }
               },
@@ -289,6 +299,36 @@ fun SettingsScreen(
                 uncheckedTrackColor = SurfaceElevated,
               ),
             )
+          }
+
+          if (notificationDeniedHint) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .background(SurfaceElevated)
+                .clickable {
+                  onExternalPickerLaunching()
+                  val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                  }
+                  runCatching { context.startActivity(intent) }.onFailure {
+                    val fallback = Intent(
+                      Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                      Uri.parse("package:${context.packageName}"),
+                    )
+                    runCatching { context.startActivity(fallback) }
+                  }
+                }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = "Benachrichtigungen sind blockiert – tippen zum Freigeben",
+                style = MaterialTheme.typography.labelSmall,
+                color = FlameGold,
+              )
+            }
           }
 
           val timeFormatted = String.format(

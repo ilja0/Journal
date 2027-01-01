@@ -113,6 +113,7 @@ fun GoalsAndTasksScreen(
   onDeleteGoal: (String) -> Unit,
   saveEncryptedPhoto: suspend (Uri) -> String?,
   loadBitmap: suspend (String) -> Bitmap?,
+  onExternalPickerLaunching: () -> Unit,
 ) {
   var selectedTab by remember { mutableIntStateOf(0) } // 0 = Aufgaben, 1 = Ziele
   var showAddTaskDialog by remember { mutableStateOf(false) }
@@ -320,6 +321,7 @@ fun GoalsAndTasksScreen(
       today = uiState.today,
       saveEncryptedPhoto = saveEncryptedPhoto,
       loadBitmap = loadBitmap,
+      onExternalPickerLaunching = onExternalPickerLaunching,
       onDismiss = {
         showGoalDialog = false
         editingGoal = null
@@ -855,6 +857,7 @@ private fun GoalEditorDialog(
   today: LocalDate,
   saveEncryptedPhoto: suspend (Uri) -> String?,
   loadBitmap: suspend (String) -> Bitmap?,
+  onExternalPickerLaunching: () -> Unit,
   onDismiss: () -> Unit,
   onSave: (title: String, description: String, deadline: String?, imageId: String?) -> Unit,
 ) {
@@ -998,6 +1001,7 @@ private fun GoalEditorDialog(
           )
           Surface(
             onClick = {
+              onExternalPickerLaunching()
               photoPickerLauncher.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
               )
@@ -1026,6 +1030,7 @@ private fun GoalEditorDialog(
                     imageId = currentImg,
                     loadBitmap = loadBitmap,
                     onClick = {
+                      onExternalPickerLaunching()
                       photoPickerLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                       )

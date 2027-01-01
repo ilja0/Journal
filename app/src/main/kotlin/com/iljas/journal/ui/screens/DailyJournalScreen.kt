@@ -83,6 +83,7 @@ fun DailyJournalScreen(
   onContentChange: (String) -> Unit,
   onAddPhoto: (Uri) -> Unit,
   onRemovePhoto: (String) -> Unit,
+  onExternalPickerLaunching: () -> Unit,
   loadBitmap: suspend (String) -> Bitmap?,
 ) {
   var showStreakDialog by remember { mutableStateOf(false) }
@@ -158,6 +159,7 @@ fun DailyJournalScreen(
         // Subtle icon to attach a photo to today's entry
         IconButton(
           onClick = {
+            onExternalPickerLaunching()
             photoPickerLauncher.launch(
               PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
             )

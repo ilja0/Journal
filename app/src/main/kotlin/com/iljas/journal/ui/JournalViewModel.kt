@@ -80,6 +80,9 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
   private val repository = JournalRepository(appContext)
   private val imageStore = EncryptedImageStore(appContext)
 
+  val isBiometricLockEnabledInitially: Boolean
+    get() = repository.data.value.settings.biometricLockEnabled
+
   private val _today = MutableStateFlow(LocalDate.now())
   private val _selectedDate = MutableStateFlow(LocalDate.now())
   private val _activeScreen = MutableStateFlow(AppScreen.DAILY)

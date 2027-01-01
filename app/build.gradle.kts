@@ -69,6 +69,7 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.biometric)
+  implementation(libs.androidx.fragment.ktx)
 
   // Arch Components
   implementation(libs.androidx.lifecycle.runtime.compose)

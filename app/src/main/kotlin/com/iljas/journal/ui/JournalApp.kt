@@ -70,8 +70,8 @@ fun JournalApp(
   val context = LocalContext.current
   val activity = context as? FragmentActivity
 
-  var isLocked by remember { mutableStateOf(false) }
-  var hasCheckedInitialLock by remember { mutableStateOf(false) }
+  var isLocked by remember { mutableStateOf(viewModel.isBiometricLockEnabledInitially) }
+  var suppressNextAutoLock by remember { mutableStateOf(false) }
 
   // Apply FLAG_SECURE when biometric lock is enabled (hides app switcher previews & screenshots)
   LaunchedEffect(uiState.settings.biometricLockEnabled) {
@@ -81,14 +81,9 @@ fun JournalApp(
         WindowManager.LayoutParams.FLAG_SECURE,
         WindowManager.LayoutParams.FLAG_SECURE,
       )
-      if (!hasCheckedInitialLock) {
-        isLocked = true
-        hasCheckedInitialLock = true
-      }
     } else {
       window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
       isLocked = false
-      hasCheckedInitialLock = true
     }
   }
 
@@ -102,13 +97,16 @@ fun JournalApp(
     }
   }
 
-  // Refresh calendar day on resume & re-lock when returning from background if biometric lock is on
+  // Refresh calendar day on resume & re-lock when leaving the app (unless opening photo picker / permission dialog)
   DisposableEffect(lifecycleOwner, uiState.settings.biometricLockEnabled) {
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
-        Lifecycle.Event.ON_RESUME -> viewModel.refreshTodayIfNeeded()
+        Lifecycle.Event.ON_RESUME -> {
+          viewModel.refreshTodayIfNeeded()
+          suppressNextAutoLock = false
+        }
         Lifecycle.Event.ON_STOP -> {
-          if (uiState.settings.biometricLockEnabled) {
+          if (uiState.settings.biometricLockEnabled && !suppressNextAutoLock) {
             isLocked = true
           }
         }
@@ -180,6 +178,7 @@ fun JournalApp(
             onContentChange = { viewModel.updateContent(it) },
             onAddPhoto = { viewModel.addEntryPhoto(it) },
             onRemovePhoto = { viewModel.removeEntryPhoto(it) },
+            onExternalPickerLaunching = { suppressNextAutoLock = true },
             loadBitmap = { viewModel.loadDecryptedPhoto(it) },
           )
         }
@@ -205,6 +204,7 @@ fun JournalApp(
             onDeleteGoal = { viewModel.deleteGoal(it) },
             saveEncryptedPhoto = { viewModel.saveEncryptedPhoto(it) },
             loadBitmap = { viewModel.loadDecryptedPhoto(it) },
+            onExternalPickerLaunching = { suppressNextAutoLock = true },
           )
         }
 
@@ -219,7 +219,6 @@ fun JournalApp(
                   title = "Biometrie-Sperre aktivieren",
                   subtitle = "Bestätige einmalig zum Aktivieren",
                   onSuccess = {
-                    hasCheckedInitialLock = true
                     viewModel.setBiometricLockEnabled(true)
                   },
                 )
@@ -231,6 +230,7 @@ fun JournalApp(
             onChangeReminderTime = { h, m -> viewModel.setReminderTime(h, m) },
             onCheckUpdates = { viewModel.checkForUpdatesManually() },
             onStartUpdate = { viewModel.startSelfUpdate() },
+            onExternalPickerLaunching = { suppressNextAutoLock = true },
           )
         }
       }
