@@ -6,6 +6,16 @@ Open the app, start writing, keep your streak alive. No clutter, no accounts, no
 
 ---
 
+## 📥 Download
+
+Download the latest `.apk` directly from the **[Releases](../../releases/latest)** page and install it on any Android 8.0+ device.
+
+1. Open **[Latest Release](../../releases/latest)**
+2. Download `Journal-v*.apk`
+3. Tap the downloaded file on your Android phone to install
+
+---
+
 ## ✨ Features
 
 - **Distraction-Free Full-Screen Writing**
