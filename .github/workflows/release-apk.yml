@@ -1,4 +1,4 @@
-name: Build & Release Android APK
+name: Build & Release Android + iOS
 
 on:
   push:
@@ -16,33 +16,21 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-apk
+  group: release-app
   cancel-in-progress: false
 
 jobs:
-  build-and-release:
+  resolve-version:
     runs-on: ubuntu-latest
-
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      name: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Install Android SDK 36
-        run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
-
-      - name: Setup Gradle caching
-        uses: gradle/actions/setup-gradle@v4
 
       - name: Resolve next version automatically
         id: version
@@ -75,6 +63,28 @@ jobs:
           echo "name=${CLEAN_VERSION}" >> "$GITHUB_OUTPUT"
           echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
 
+  build-android:
+    needs: resolve-version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android SDK 36
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Setup Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Decode release keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -90,31 +100,88 @@ jobs:
 
       - name: Run unit tests & build signed Release APK
         env:
-          APP_VERSION_NAME: ${{ steps.version.outputs.name }}
-          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+          APP_VERSION_NAME: ${{ needs.resolve-version.outputs.name }}
+          APP_VERSION_CODE: ${{ needs.resolve-version.outputs.code }}
           KEYSTORE_FILE: ${{ runner.temp }}/journal-release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew testDebugUnitTest assembleRelease
 
-      - name: Prepare release APK
-        id: apk
-        run: |
-          APK_NAME="Journal-${{ steps.version.outputs.tag }}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
-          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+      - name: Prepare Android APK
+        run: cp app/build/outputs/apk/release/app-release.apk "Journal-${{ needs.resolve-version.outputs.tag }}.apk"
 
-      - name: Upload APK build artifact
+      - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.apk.outputs.apk_name }}
-          path: ${{ steps.apk.outputs.apk_name }}
+          name: android-apk
+          path: Journal-${{ needs.resolve-version.outputs.tag }}.apk
+
+  build-ios:
+    needs: resolve-version
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project Journal.xcodeproj \
+            -scheme Journal \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            MARKETING_VERSION="${{ needs.resolve-version.outputs.name }}" \
+            CURRENT_PROJECT_VERSION="${{ needs.resolve-version.outputs.code }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        working-directory: ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Journal.app Payload/Journal.app
+          zip -qry "../Journal-${{ needs.resolve-version.outputs.tag }}.ipa" Payload
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: Journal-${{ needs.resolve-version.outputs.tag }}.ipa
+
+  publish-release:
+    needs: [resolve-version, build-android, build-ios]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: release-files
+
+      - name: Download iOS IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-ipa
+          path: release-files
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: Journal ${{ steps.version.outputs.tag }}
+          tag_name: ${{ needs.resolve-version.outputs.tag }}
+          name: Journal ${{ needs.resolve-version.outputs.tag }}
           generate_release_notes: true
-          files: ${{ steps.apk.outputs.apk_name }}
+          files: |
+            release-files/Journal-${{ needs.resolve-version.outputs.tag }}.apk
+            release-files/Journal-${{ needs.resolve-version.outputs.tag }}.ipa
